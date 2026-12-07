@@ -126,7 +126,7 @@ export default function CostingMatrix() {
                     .select('*')
                     .eq('portal', selectedPortal)
                     .in('sku', missingSkus)
-                
+
                 if (error) throw error
 
                 if (data && data.length) {
@@ -337,8 +337,7 @@ export default function CostingMatrix() {
                 const baseSP = ((fixedBase + cFee) * costMarkup) / divisor;
                 const exactSP = baseSP * (1 + indirectPct / 100);
 
-                // MROUND to nearest 5 (just like Excel MROUND)
-                const rawSP = Math.round(exactSP / 5) * 5;
+                const rawSP = Math.round(exactSP);
 
                 // Determine limits for these specific slabs
                 const cMin = cIdx === 0 ? 0 : activeClosingSlabs[cIdx - 1].max_price;
@@ -381,8 +380,7 @@ export default function CostingMatrix() {
         const baseSellingPrice = ((fixedBase + closingFee) * costMarkup) / Math.max(0.0001, 1 - totalFinalDeductionPct)
         const exactSellingPrice = baseSellingPrice * (1 + indirectPct / 100)
 
-        // MROUND final selling price to nearest 5 as well to match candidates
-        const sellingPrice = Math.round(exactSellingPrice / 5) * 5;
+        const sellingPrice = Math.round(exactSellingPrice);
 
         return { shipFee, shipTotal, closingFee, referralPct, priceAtNLC, sellingPrice, useCategoryFee, useWeightFee, useAmountFee }
     }
