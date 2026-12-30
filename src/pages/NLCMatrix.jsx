@@ -5,6 +5,17 @@ import { downloadCSV } from '../utils/csv'
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100]
 
+function resolvePkgType(it) {
+    const raw = String(it?.packaging_type || '').trim().toLowerCase()
+    if (['slayzo_jar', 'jar', 'bp', 'sp', 'katta'].includes(raw)) {
+        return raw
+    }
+    const name = String(it?.finished_good_name || '')
+    if (/\bBP\b/i.test(name)) return 'bp'
+    if (/\bSP\b/i.test(name)) return 'sp'
+    return raw || 'normal'
+}
+
 export default function NLCMatrix() {
     const { push } = useToast()
     const [loading, setLoading] = useState(true)
@@ -16,7 +27,9 @@ export default function NLCMatrix() {
         small_pack_cost: 10,
         jar_cost: 20,
         katta_cost: 50,
-        slayzo_jar_cost: 25
+        slayzo_jar_cost: 25,
+        bp_cost: 0,
+        sp_cost: 0
     })
     const [savingSettings, setSavingSettings] = useState(false)
     const [exporting, setExporting] = useState(false)
@@ -47,7 +60,9 @@ export default function NLCMatrix() {
                 small_pack_cost: data.extra_packet_cost ?? 10,
                 jar_cost: data.jar_cost ?? 20,
                 katta_cost: data.katta_cost ?? 50,
-                slayzo_jar_cost: data.slayzo_jar_cost ?? 25
+                slayzo_jar_cost: data.slayzo_jar_cost ?? 25,
+                bp_cost: data.bp_cost ?? 0,
+                sp_cost: data.sp_cost ?? 0
             })
         }
         fetchSettings()
@@ -102,22 +117,36 @@ export default function NLCMatrix() {
         const items = Array.isArray(row.items) ? row.items : []
         const jarCost = Number(settings.jar_cost) || 0
         const slayzoJarCost = Number(settings.slayzo_jar_cost) || 0
+        const bpCost = Number(settings.bp_cost) || 0
+        const spCost = Number(settings.sp_cost) || 0
         const bigPackCost = Number(settings.big_pack_cost) || 0
         const smallPackCost = Number(settings.small_pack_cost) || 0
         const kattaCost = Number(settings.katta_cost) || 0
         const isKatta = /10kg|20kg/i.test(row.sku)
-        const totalNormalQty = items.reduce((s, it) => s + (it.packaging_type !== 'jar' && it.packaging_type !== 'slayzo_jar' ? (Number(it.qty_per_sku) || 0) : 0), 0)
+        const isFixedPack = (t) => ['jar', 'slayzo_jar', 'bp', 'sp'].includes(t)
+
+        const enrichedWithType = items.map(it => ({
+            ...it,
+            resolvedType: resolvePkgType(it)
+        }))
+
+        const totalNormalQty = enrichedWithType.reduce((s, it) => s + (!isFixedPack(it.resolvedType) ? (Number(it.qty_per_sku) || 0) : 0), 0)
 
         let totalBomCost = 0
         let totalPkgCost = 0
 
-        const enrichedItems = items.map(it => {
+        const enrichedItems = enrichedWithType.map(it => {
+            const type = it.resolvedType
             const qty = Number(it.qty_per_sku) || 0
             let pkgCost = 0
-            if (it.packaging_type === 'slayzo_jar') {
+            if (type === 'slayzo_jar') {
                 pkgCost = slayzoJarCost * qty
-            } else if (it.packaging_type === 'jar') {
+            } else if (type === 'jar') {
                 pkgCost = jarCost * qty
+            } else if (type === 'bp') {
+                pkgCost = bpCost * qty
+            } else if (type === 'sp') {
+                pkgCost = spCost * qty
             } else if (isKatta) {
                 pkgCost = totalNormalQty > 0 ? (kattaCost / totalNormalQty) * qty : 0
             } else {
@@ -147,8 +176,8 @@ export default function NLCMatrix() {
                 p_jar: Number(settings.jar_cost) || 0,
                 p_katta: Number(settings.katta_cost) || 0,
                 p_slayzo_jar: Number(settings.slayzo_jar_cost) || 0,
-                p_bp: Number(settings.big_pack_cost) || 0,
-                p_sp: Number(settings.small_pack_cost) || 0
+                p_bp: Number(settings.bp_cost) || 0,
+                p_sp: Number(settings.sp_cost) || 0
             })
             if (error) throw error
             push('Settings saved!', 'ok')
@@ -198,7 +227,7 @@ export default function NLCMatrix() {
                 const { enrichedItems, totalBomCost, totalPkgCost, totalWeight, nlc, derivedFinalCostPerKg } = computeRowCosts(row)
 
                 const fgsFormatted = enrichedItems.map(it => `${it.qty_per_sku}x ${it.finished_good_name}`).join('; ')
-                const pkgTypesFormatted = enrichedItems.map(it => it.packaging_type.toUpperCase()).join('; ')
+                const pkgTypesFormatted = enrichedItems.map(it => it.resolvedType.toUpperCase()).join('; ')
 
                 return {
                     'SKU': row.sku || '',
@@ -266,6 +295,18 @@ export default function NLCMatrix() {
                             <label>Slayzo Jar</label>
                             <input type="number" value={settings.slayzo_jar_cost}
                                 onChange={e => setSettings({ ...settings, slayzo_jar_cost: e.target.value })}
+                                style={{ width: 90, marginLeft: 6 }} />
+                        </div>
+                        <div>
+                            <label>Big Jar</label>
+                            <input type="number" value={settings.bp_cost}
+                                onChange={e => setSettings({ ...settings, bp_cost: e.target.value })}
+                                style={{ width: 90, marginLeft: 6 }} />
+                        </div>
+                        <div>
+                            <label>Small Jar</label>
+                            <input type="number" value={settings.sp_cost}
+                                onChange={e => setSettings({ ...settings, sp_cost: e.target.value })}
                                 style={{ width: 90, marginLeft: 6 }} />
                         </div>
                         <div>
@@ -377,13 +418,22 @@ export default function NLCMatrix() {
 
                                             {/* Packaging type badge */}
                                             <td>
-                                                {enrichedItems.map(it => (
-                                                    <div key={it.finished_good_id} style={{ fontSize: '0.88em', padding: '1px 0' }}>
-                                                        <span className={`badge ${it.packaging_type === 'slayzo_jar' ? 'purple' : it.packaging_type === 'jar' ? 'orange' : it.packaging_type === 'katta' ? 'green' : 'blue'}`}>
-                                                            {it.packaging_type.toUpperCase()}
-                                                        </span>
-                                                    </div>
-                                                ))}
+                                                {enrichedItems.map(it => {
+                                                    const t = it.resolvedType
+                                                    const badgeClass =
+                                                        t === 'slayzo_jar' ? 'purple' :
+                                                        t === 'jar' ? 'orange' :
+                                                        t === 'bp' ? 'teal' :
+                                                        t === 'sp' ? 'cyan' :
+                                                        t === 'katta' ? 'green' : 'blue'
+                                                    return (
+                                                        <div key={it.finished_good_id} style={{ fontSize: '0.88em', padding: '1px 0' }}>
+                                                            <span className={`badge ${badgeClass}`}>
+                                                                {t.toUpperCase()}
+                                                            </span>
+                                                        </div>
+                                                    )
+                                                })}
                                             </td>
 
                                             {/* Packaging Cost */}
