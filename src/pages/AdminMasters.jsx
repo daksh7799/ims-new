@@ -2,6 +2,34 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import AsyncRMSelect from '../components/AsyncRMSelect'
+import { downloadCSV } from '../utils/csv'
+
+async function exportAllCSV({ table, orderBy = 'name', searchCols = ['name'], q = '', filename, headers }) {
+  const all = []
+  const s = (q || '').trim()
+  for (let i = 0; i < 50; i++) {
+    const from = i * 1000
+    const to = from + 999
+    let query = supabase
+      .from(table)
+      .select('*')
+      .range(from, to)
+    if (orderBy) {
+      query = query.order(orderBy, { ascending: true })
+    }
+    if (s && searchCols.length) {
+      const like = `%${s}%`
+      const orExpr = searchCols.map(c => `${c}.ilike.${like}`).join(',')
+      query = query.or(orExpr)
+    }
+    const { data, error } = await query
+    if (error) { alert(error.message || String(error)); return }
+    if (!data || data.length === 0) break
+    all.push(...data)
+    if (data.length < 1000) break
+  }
+  downloadCSV(filename, all, headers)
+}
 
 /* ---------------- generic paged list loader ----------------
    - Server-side search on one or more columns (searchCols)
@@ -172,6 +200,14 @@ function RMSection() {
         <button className="btn ghost" onClick={reload} disabled={loading}>
           {loading ? 'Refreshing…' : 'Refresh'
           }</button>
+        <button className="btn small outline" onClick={() => exportAllCSV({
+          table: 'raw_materials',
+          orderBy: 'name',
+          searchCols: ['name'],
+          q,
+          filename: 'raw_materials.csv',
+          headers: ['name', 'unit', 'low_threshold', 'gst_rate', 'accounting_name', 'is_active'],
+        })}>Export CSV</button>
       </div>
 
       {/* Add row */}
@@ -280,6 +316,14 @@ function FGSection() {
         <button className="btn ghost" onClick={reload} disabled={loading}>
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
+        <button className="btn small outline" onClick={() => exportAllCSV({
+          table: 'finished_goods',
+          orderBy: 'name',
+          searchCols: ['name', 'barcode_prefix'],
+          q,
+          filename: 'finished_goods.csv',
+          headers: ['name', 'barcode_prefix', 'low_threshold', 'is_tracked_for_pending', 'is_active'],
+        })}>Export CSV</button>
       </div>
 
       {/* Add row */}
@@ -374,6 +418,14 @@ function SimpleSection({ table, title }) {
         <button className="btn ghost" onClick={reload} disabled={loading}>
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
+        <button className="btn small outline" onClick={() => exportAllCSV({
+          table,
+          orderBy: 'name',
+          searchCols: ['name'],
+          q,
+          filename: `${table}.csv`,
+          headers: ['name', 'is_active'],
+        })}>Export CSV</button>
       </div>
 
       {/* Add row */}
@@ -467,6 +519,7 @@ function PairsSection() {
       <div className="row" style={{ marginBottom: 10, gap: 8, alignItems: 'center' }}>
         <span className="badge">Loaded {pairs.length} pairs</span>
         <button className="btn ghost" onClick={load} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+        <button className="btn small outline" onClick={() => downloadCSV('processing_pairs.csv', pairs, ['source_rm_name', 'output_rm_name', 'is_active'])}>Export CSV</button>
       </div>
 
       <div className="row" style={{ marginBottom: 10, gap: 8 }}>
